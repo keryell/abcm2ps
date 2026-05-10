@@ -3190,7 +3190,11 @@ void identify_note(struct SYMBOL *s,
 	case 3: dots = 2; break;
 	case 7: dots = 3; break;
 	default:
-		error(1, s, "Note too much dotted");
+		if (((dur + 1) & dur) == 0)
+			error(1, s, "Note too much dotted");
+		else
+			error(1, s, "Note duration not representable"
+				    " as a single note - needs a tie");
 		dots = 3;
 		break;
 	}
