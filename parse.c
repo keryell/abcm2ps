@@ -3165,6 +3165,62 @@ addinfo:
 	return s;
 }
 
+/* -- decompose an unrepresentable note duration into tied representable pieces.
+ * Writes an ABC-style suggestion such as "X4-X/2" into buf, where X stands for
+ * the note name. Lengths are expressed as fractions of ulen (the L: unit). -- */
+static void format_tied_decomp(int dur, int ulen, char *buf, size_t buf_len)
+{
+	static const int dot_factors[4] = { 1, 3, 7, 15 };
+	/* All representable notes have dur a multiple of BASE_LEN/128 = 12,
+	 * with a 128th note = 1 tick. */
+	int dur_ticks, ulen_ticks;
+	char *p = buf, *end = buf + buf_len;
+	int first = 1;
+
+	if (ulen <= 0)
+		ulen = BASE_LEN / 8;
+	dur_ticks = dur / 12;
+	ulen_ticks = ulen / 12;
+	if (ulen_ticks <= 0)
+		ulen_ticks = 1;
+
+	while (dur_ticks > 0 && p < end - 24) {
+		int best = 0, num, den, a, b, d;
+
+		for (d = 0; d < 4; d++) {
+			int g = dot_factors[d];
+			while (g * 2 <= dur_ticks)
+				g *= 2;
+			if (g <= dur_ticks && g > best)
+				best = g;
+		}
+		if (best == 0)
+			break;
+		if (!first)
+			*p++ = '-';
+		first = 0;
+		num = best;
+		den = ulen_ticks;
+		a = num;
+		b = den;
+		while (b != 0) { int t = b; b = a % b; a = t; }
+		num /= a;
+		den /= a;
+		if (den == 1) {
+			if (num == 1)
+				p += snprintf(p, end - p, "X");
+			else
+				p += snprintf(p, end - p, "X%d", num);
+		} else if (num == 1) {
+			p += snprintf(p, end - p, "X/%d", den);
+		} else {
+			p += snprintf(p, end - p, "X%d/%d", num, den);
+		}
+		dur_ticks -= best;
+	}
+	*p = '\0';
+}
+
 /* -- set head type, dots, flags for note -- */
 void identify_note(struct SYMBOL *s,
 		   int dur,
@@ -3173,6 +3229,7 @@ void identify_note(struct SYMBOL *s,
 		   int *p_flags)
 {
 	int head, dots, flags;
+	int orig_dur = dur;
 
 	if (dur % 12 != 0)
 		error(1, s, "Invalid note duration");
@@ -3190,11 +3247,19 @@ void identify_note(struct SYMBOL *s,
 	case 3: dots = 2; break;
 	case 7: dots = 3; break;
 	default:
-		if (((dur + 1) & dur) == 0)
+		if (((dur + 1) & dur) == 0) {
 			error(1, s, "Note too much dotted");
-		else
+		} else {
+			char suggestion[128];
+
+			format_tied_decomp(orig_dur,
+					   curvoice ? curvoice->ulen : 0,
+					   suggestion, sizeof suggestion);
 			error(1, s, "Note duration not representable"
-				    " as a single note - needs a tie");
+				    " as a single note - needs a tie"
+				    " (try %s, with X the note name)",
+				    suggestion);
+		}
 		dots = 3;
 		break;
 	}
